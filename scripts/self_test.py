@@ -28,7 +28,8 @@ def xray_client(inbound, port, tls_name, public_key):
         'outbounds':[{'protocol':'vless','settings':{'vnext':[{'address':'127.0.0.1','port':inbound['port'],'users':[credential]}]},'streamSettings':stream}]}
 
 def run():
-    spec=importlib.util.spec_from_file_location('userm_test','/opt/vps-modules/userm/1.0.1/userm.py')
+    userm_path=pathlib.Path('/usr/local/sbin/userm').resolve(strict=True)
+    spec=importlib.util.spec_from_file_location('userm_test',userm_path)
     userm=importlib.util.module_from_spec(spec);spec.loader.exec_module(userm)
     read=lambda p:json.loads(pathlib.Path(p).read_text())
     main=read('/etc/v2ray-agent/xray/conf/portal.json')

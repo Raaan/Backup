@@ -5,12 +5,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from scripts import self_test
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 
 class InstallEntryTests(unittest.TestCase):
     def test_shell_source_uses_lf(self):
         self.assertNotIn(b'\r', (ROOT/'install.sh').read_bytes())
         self.assertIn('eol=lf',(ROOT/'.gitattributes').read_text())
+
+    def test_protocol_self_test_loads_active_userm_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = pathlib.Path(tmp) / '1.20.0' / 'userm.py'
+            module.parent.mkdir()
+            module.write_text('def public_key(key): return key\n', encoding='utf-8')
+            with patch.object(pathlib.Path, 'resolve', return_value=module) as resolve:
+                with patch.object(pathlib.Path, 'read_text', side_effect=RuntimeError('reached configuration read')):
+                    with self.assertRaisesRegex(RuntimeError, 'reached configuration read'):
+                        self_test.run()
+            resolve.assert_called_once_with(strict=True)
 
     @unittest.skipUnless(sys.platform=='linux','Shell integration runs on Linux')
     def test_existing_config_is_reused_and_yes_reaches_installer(self):
