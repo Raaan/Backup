@@ -20,6 +20,8 @@ import urllib.request
 import uuid
 import zipfile
 
+from scripts.program_files import program_files, userm_path
+
 ROOT = pathlib.Path(__file__).resolve().parent
 ARTIFACTS = {
  'xray': ('https://github.com/XTLS/Xray-core/releases/download/v26.10.31/Xray-linux-64.zip', 'e4bd9119f50ae7c41658b1abd0679ae06f98bd864a2907ff33f2f2cf7081b214'),
@@ -88,10 +90,6 @@ def stage(c, destination):
         if isinstance(value,str): value=value.encode('utf-8')
         p.write_bytes(value);p.chmod(mode)
         files[path] = {'sha256':hashlib.sha256(value).hexdigest(),'mode':mode}
-    def copy(src,target,mode=0o600):
-        data=(ROOT/src).read_bytes()
-        if src.endswith('.py'): data=data.replace(b'fair-light-1',c['server_id'].encode('ascii'))
-        put(target,data,mode)
     from modules.usage.v1_core.billing import normalize, calendar
     billing = normalize(c.get('billing',{}))
     put('/etc/la-portal/billing.json',billing)
@@ -130,20 +128,11 @@ def stage(c, destination):
     put('/etc/hy2-udp443/accounts.private.json',{'users':{p:{'counter_user':'California,'+p} for p in c['users']}})
     put('/etc/hy2-udp443/collection-enabled','')
     put('/etc/userm/settings.json',{'host':c['host'],'endpoints':{'xray-xhttp443.service:XHTTP443':{'host':c['host'],'sni':c['tls_name']}}})
-    copy('modules/userm/userm.py','/opt/vps-modules/userm/1.0.3/userm.py',0o755)
-    copy('modules/usage/weekly_now.py','/usr/local/sbin/weekly-now',0o755)
-    copy('scripts/xrayupdate','/opt/la-portal/scripts/xrayupdate',0o755)
-    copy('scripts/core_update.py','/opt/la-portal/scripts/core_update.py')
-    copy('modules/usage/collector.py','/root/xray-usage-collect.py',0o700)
-    copy('modules/usage/xray_common.py','/root/xray_common.py')
-    copy('modules/usage/monthly.py','/root/xray-v1-monthly-v2.py',0o700)
-    copy('modules/usage/legacy_reset.py','/opt/la-portal/legacy_reset.py',0o700)
+    programs = {}
+    for target, data, mode in program_files(ROOT,c['server_id'],renew=bool(c.get('certificate_renewal_command'))):
+        put(target,data,mode)
+        programs[target] = files[target]['sha256']
     put('/root/xray-monthly-reset.sh','#!/bin/sh\nexec /usr/bin/python3 /opt/la-portal/legacy_reset.py\n',0o700)
-    for p in (ROOT/'modules/usage/v1_core').glob('*.py'):copy(str(p.relative_to(ROOT)),'/opt/la-portal/v1_core/'+p.name)
-    for name in ('tick',):copy('modules/usage/'+name+'.py','/opt/la-portal/'+name+'.py',0o700)
-    copy('scripts/init-new-v1.py','/opt/la-portal/init-new-v1.py')
-    copy('scripts/self_test.py','/opt/la-portal/self_test.py')
-    copy('modules/usage/schema.sql','/opt/la-portal/schema.sql')
     mapping={}
     for p in c['users']:
         mapping['California,'+p+'-vless_reality_vision']=p
@@ -165,9 +154,8 @@ def stage(c, destination):
     timer('monthly','/usr/bin/python3 /root/xray-v1-monthly-v2.py',calendar(billing))
     if c.get('certificate_renewal_command'):
         put('/etc/la-portal/renew.json',{'argv':c['certificate_renewal_command'],'cert':c['tls_cert'],'key':c['tls_key'],'tls_name':c['tls_name']})
-        copy('scripts/renew.py','/opt/la-portal/renew.py',0o700)
         timer('renew','/usr/bin/python3 /opt/la-portal/renew.py','*-*-* 00,06,12,18:00:00 UTC')
-    manifest={'files':files,'monthly_enabled':bool(c.get('enable_monthly')),'mail_enabled':False,'renew_enabled':bool(c.get('certificate_renewal_command'))}
+    manifest={'files':files,'programs':programs,'monthly_enabled':bool(c.get('enable_monthly')),'mail_enabled':False,'renew_enabled':bool(c.get('certificate_renewal_command'))}
     (d/'manifest.json').write_text(json.dumps(manifest,indent=2));(d/'manifest.json').chmod(0o600)
     return manifest
 
@@ -229,7 +217,14 @@ def install(c):
     command([str(bins['xray']),'run','-test','-confdir',str(tree/'etc/v2ray-agent/xray/conf')],stdout=subprocess.DEVNULL)
     command([str(bins['xray']),'run','-test','-config',str(check)],stdout=subprocess.DEVNULL)
     journal=pathlib.Path('/var/lib/la-portal/install.json');journal.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-    record={'status':'installing','stage':str(folder),'units':[u for u in UNITS if '/etc/systemd/system/'+u in manifest['files']],'files':manifest['files']}
+    record={'status':'installing','stage':str(folder),'units':[u for u in UNITS if '/etc/systemd/system/'+u in manifest['files']],'files':manifest['files'], 'server_id':c['server_id'], 'programs':manifest['programs']}
+    if (ROOT/'.git').exists():
+        from scripts import program_update
+        try:
+            record['program_source']=program_update.source_for(ROOT)
+            record['program_revision']=program_update.git('-C',str(ROOT),'rev-parse','HEAD')
+        except (ValueError, OSError, subprocess.SubprocessError):
+            print('GitHub 更新源未记录，可在首次更新时指定。')
     journal.write_text(json.dumps(record));journal.chmod(0o600)
     try:
         for target,meta in manifest['files'].items():
@@ -241,7 +236,7 @@ def install(c):
             p=pathlib.Path(target);p.parent.mkdir(mode=0o755,parents=True,exist_ok=True);shutil.copyfile(src,p);p.chmod(0o755)
         pathlib.Path('/var/lib/xray-usage-v1').mkdir(mode=0o700,parents=True,exist_ok=True)
         pathlib.Path('/var/lib/userm').mkdir(mode=0o700,parents=True,exist_ok=True)
-        pathlib.Path('/usr/local/sbin/userm').symlink_to('/opt/vps-modules/userm/1.0.3/userm.py')
+        pathlib.Path('/usr/local/sbin/userm').symlink_to(userm_path(ROOT))
         command(['systemctl','daemon-reload'])
         for u in UNITS[:3]:command(['systemctl','enable','--now',u])
         command(['/usr/bin/flock','/var/lock/xray-usage-v1.lock','/usr/bin/python3','/opt/la-portal/tick.py'])
@@ -364,4 +359,3 @@ def main():
             print('Accepted; requested monthly timer enabled. Mail is installed independently. Natural cycle still unverified.')
 
 if __name__=='__main__':main()
-

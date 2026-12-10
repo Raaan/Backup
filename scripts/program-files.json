@@ -1,0 +1,23 @@
+{
+  "base": [
+    ["modules/userm/userm.py", "/opt/vps-modules/userm/1.0.3/userm.py", "755"],
+    ["modules/usage/weekly_now.py", "/usr/local/sbin/weekly-now", "755"],
+    ["scripts/xrayupdate", "/opt/la-portal/scripts/xrayupdate", "755"],
+    ["scripts/core_update.py", "/opt/la-portal/scripts/core_update.py", "600"],
+    ["scripts/program_update.py", "/opt/la-portal/scripts/program_update.py", "755"],
+    ["scripts/program_files.py", "/opt/la-portal/scripts/program_files.py", "600"],
+    ["modules/usage/collector.py", "/root/xray-usage-collect.py", "700"],
+    ["modules/usage/xray_common.py", "/root/xray_common.py", "600"],
+    ["modules/usage/monthly.py", "/root/xray-v1-monthly-v2.py", "700"],
+    ["modules/usage/legacy_reset.py", "/opt/la-portal/legacy_reset.py", "700"],
+    ["modules/usage/tick.py", "/opt/la-portal/tick.py", "700"],
+    ["scripts/init-new-v1.py", "/opt/la-portal/init-new-v1.py", "600"],
+    ["scripts/self_test.py", "/opt/la-portal/self_test.py", "600"],
+    ["modules/usage/schema.sql", "/opt/la-portal/schema.sql", "600"]
+  ],
+  "mail": [
+    ["scripts/mail_test.py", "/opt/la-portal/mail_test.py", "700"],
+    ["modules/usage/weekly.py", "/opt/la-portal/weekly.py", "700"]
+  ],
+  "renew": [["scripts/renew.py", "/opt/la-portal/renew.py", "700"]]
+}

@@ -51,6 +51,20 @@ After verifying real client connections and traffic accounting, run `python3 por
 
 客户端链接和配置文件包含敏感凭据，请勿公开分享。若安装出错，保留报错信息；不要反复运行安装或随意清理已有文件。
 
+## 更新现有 LA Portal
+
+已完成安装的旧版服务器首次升级时，进入原仓库目录，用 root 逐条执行：
+
+```bash
+git pull --ff-only origin main
+python3 scripts/program_update.py --check
+python3 scripts/program_update.py
+```
+
+最后一条命令列出变更，输入 `APPLY` 才会写入。私库仍使用服务器已有的 GitHub SSH 只读访问。如原配置文件不在 `/root/private/la-portal.json`，首次升级时为两条 Python 命令加上 `--config /实际路径`。
+
+首次升级后，在 `userm` 一级菜单选择 `5 GitHub 版本更新`。新机安装也会提供该入口。更新程序比较并备份部署的程序文件，覆盖 `userm`、Xray 更新工具、流量采集和月结，以及已启用组件的周报和证书续期脚本。现有客户端配置、证书、服务单元和历史数据由各自的维护流程管理。数据库架构变动需要该版本提供专门迁移。
+
 ## Current version
 
 **v0.1.0** brings the existing setup into a modular project, with improvements to installation, user accounting, reporting, certificates, and optional email delivery.

@@ -378,11 +378,12 @@ def menu():
             visible = [e for e in endpoints if e['inbound'].get('listen') not in ('127.0.0.1', '::1')]
             print('\nuserm '+VERSION+' — 当前代理服务')
             for notice in notices: print(notice)
-            services = {i if i < 3 else i + 2: endpoint
+            services = {i if i < 3 else i + 3: endpoint
                         for i, endpoint in enumerate(visible, 1)}
             actions = {
                 3: ('Send the usage now', ['/usr/local/sbin/weekly-now']),
                 4: ('Xray 核心更新', ['/usr/local/sbin/xrayupdate', '--confirm']),
+                5: ('GitHub 版本更新', ['/usr/bin/python3', '/opt/la-portal/scripts/program_update.py']),
             }
             for option in sorted({*actions, *services}):
                 print(option, actions[option][0] if option in actions else title(services[option]))
@@ -391,8 +392,9 @@ def menu():
             option = selected + 1
             if option in actions:
                 label, command = actions[option]
-                if not Path(command[0]).is_file():
-                    print(label+'不可用，找不到 '+command[0])
+                entrypoint = command[1] if command[0] == '/usr/bin/python3' else command[0]
+                if not Path(entrypoint).is_file():
+                    print(label+'不可用，找不到 '+entrypoint)
                     continue
                 result = subprocess.run(command, check=False)
                 if result.returncode:
@@ -470,6 +472,5 @@ def main():
 if __name__ == '__main__':
     try: main()
     except (EOFError, KeyboardInterrupt): print('\n已退出。')
-
 
 
