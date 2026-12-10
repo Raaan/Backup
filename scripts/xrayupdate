@@ -31,7 +31,7 @@ def installed_version(core):
     return versions[0]
 
 
-def check(core, apply):
+def check(core, apply, confirm=False):
     current = installed_version(core)
     latest = core.release("xray")["version"]
     print(f"Installed Xray: {'.'.join(map(str, current))}; upstream stable: {latest}", flush=True)
@@ -41,6 +41,15 @@ def check(core, apply):
     if not apply:
         print("Update available; run xrayupdate without --check to install")
         return
+    if confirm:
+        print("将更新 REALITY 和 XHTTP 的 Xray 核心，并短暂重启这两个服务。")
+        try:
+            answer = input(f"输入 APPLY 确认升级至 {latest}，其他输入取消：")
+        except EOFError:
+            answer = ""
+        if answer.strip() != "APPLY":
+            print("已取消更新。")
+            return
     if installed_version(core) != current:
         raise ValueError("Installed version changed during the check; retry later")
     core.upgrade("xray", latest)
@@ -48,7 +57,9 @@ def check(core, apply):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Show versions without installing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Show versions without installing")
+    mode.add_argument("--confirm", action="store_true", help="Ask before installing an available update")
     args = parser.parse_args()
     if sys.platform != "linux" or os.geteuid() != 0:
         parser.error("Run as root on the Linux host running LA Portal")
@@ -60,7 +71,7 @@ def main():
     sys.path.insert(0, str(repo))
     core = importlib.import_module("scripts.core_update")
     try:
-        check(core, not args.check)
+        check(core, not args.check, args.confirm)
     except Exception as error:
         parser.exit(1, f"Xray update stopped: {error}\n")
 

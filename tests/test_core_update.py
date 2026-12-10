@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import pathlib
+import runpy
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,22 @@ sys.path.insert(0,str(ROOT))
 from scripts import core_update as core
 
 class CoreTests(unittest.TestCase):
+    def test_xray_update_confirmation(self):
+        check = runpy.run_path(str(ROOT/'scripts/xrayupdate'))['check']
+        upstream = mock.Mock()
+        with mock.patch.dict(check.__globals__, {'installed_version': mock.Mock(return_value=(26, 10, 31))}), \
+             mock.patch('builtins.input') as confirm, contextlib.redirect_stdout(io.StringIO()):
+            upstream.release.return_value = {'version': 'v26.10.31'}
+            check(upstream, apply=True, confirm=True)
+            confirm.assert_not_called()
+            upstream.release.return_value = {'version': 'v26.11.1'}
+            confirm.return_value = ''
+            check(upstream, apply=True, confirm=True)
+            upstream.upgrade.assert_not_called()
+            confirm.return_value = 'APPLY'
+            check(upstream, apply=True, confirm=True)
+            upstream.upgrade.assert_called_once_with('xray', 'v26.11.1')
+
     def test_verified_asset_and_xray_extraction(self):
         buffer=io.BytesIO()
         with zipfile.ZipFile(buffer,'w') as archive:archive.writestr('xray',b'test-xray')

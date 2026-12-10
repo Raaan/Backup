@@ -378,17 +378,25 @@ def menu():
             visible = [e for e in endpoints if e['inbound'].get('listen') not in ('127.0.0.1', '::1')]
             print('\nuserm '+VERSION+' — 当前代理服务')
             for notice in notices: print(notice)
-            services = {i if i < 3 else i + 1: endpoint
+            services = {i if i < 3 else i + 2: endpoint
                         for i, endpoint in enumerate(visible, 1)}
-            for option in sorted({3, *services}):
-                print(option, 'Send the usage now' if option == 3 else title(services[option]))
-            selected = choose(max({3, *services}), '选择操作（0 退出）：')
+            actions = {
+                3: ('Send the usage now', ['/usr/local/sbin/weekly-now']),
+                4: ('Xray 核心更新', ['/usr/local/sbin/xrayupdate', '--confirm']),
+            }
+            for option in sorted({*actions, *services}):
+                print(option, actions[option][0] if option in actions else title(services[option]))
+            selected = choose(max({*actions, *services}), '选择操作（0 退出）：')
             if selected is None: return
             option = selected + 1
-            if option == 3:
-                result = subprocess.run(['/usr/local/sbin/weekly-now'], check=False)
+            if option in actions:
+                label, command = actions[option]
+                if not Path(command[0]).is_file():
+                    print(label+'不可用，找不到 '+command[0])
+                    continue
+                result = subprocess.run(command, check=False)
                 if result.returncode:
-                    print('周报发送失败，退出码：'+str(result.returncode))
+                    print(label+'执行失败，退出码：'+str(result.returncode))
                 continue
             if option not in services:
                 print('无效选择')
