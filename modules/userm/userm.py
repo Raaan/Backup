@@ -18,7 +18,7 @@ import urllib.parse
 import uuid
 from contextlib import ExitStack
 
-VERSION = '1.0.1'
+VERSION = '1.0.3'
 STATE = Path('/var/lib/userm')
 SETTINGS = Path('/etc/userm/settings.json')
 
@@ -378,10 +378,22 @@ def menu():
             visible = [e for e in endpoints if e['inbound'].get('listen') not in ('127.0.0.1', '::1')]
             print('\nuserm '+VERSION+' — 当前代理服务')
             for notice in notices: print(notice)
-            for index, endpoint in enumerate(visible, 1): print(index, title(endpoint))
-            selected = choose(len(visible), '选择服务（0 退出）：')
+            services = {i if i < 3 else i + 1: endpoint
+                        for i, endpoint in enumerate(visible, 1)}
+            for option in sorted({3, *services}):
+                print(option, 'Send the usage now' if option == 3 else title(services[option]))
+            selected = choose(max({3, *services}), '选择操作（0 退出）：')
             if selected is None: return
-            endpoint = visible[selected]
+            option = selected + 1
+            if option == 3:
+                result = subprocess.run(['/usr/local/sbin/weekly-now'], check=False)
+                if result.returncode:
+                    print('周报发送失败，退出码：'+str(result.returncode))
+                continue
+            if option not in services:
+                print('无效选择')
+                continue
+            endpoint = services[option]
             print('\n'+title(endpoint)+'\n1 查看用户（全部连接）\n2 增加用户\n3 管理（删除用户）\n4 修改 REALITY SNI')
             action = choose(4)
             if action is None: continue
@@ -450,5 +462,6 @@ def main():
 if __name__ == '__main__':
     try: main()
     except (EOFError, KeyboardInterrupt): print('\n已退出。')
+
 
 
