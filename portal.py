@@ -130,7 +130,8 @@ def stage(c, destination):
     put('/etc/hy2-udp443/accounts.private.json',{'users':{p:{'counter_user':'California,'+p} for p in c['users']}})
     put('/etc/hy2-udp443/collection-enabled','')
     put('/etc/userm/settings.json',{'host':c['host'],'endpoints':{'xray-xhttp443.service:XHTTP443':{'host':c['host'],'sni':c['tls_name']}}})
-    copy('modules/userm/userm.py','/opt/vps-modules/userm/1.0.1/userm.py',0o755)
+    copy('modules/userm/userm.py','/opt/vps-modules/userm/1.0.3/userm.py',0o755)
+    copy('modules/usage/weekly_now.py','/usr/local/sbin/weekly-now',0o755)
     copy('scripts/xrayupdate','/opt/la-portal/scripts/xrayupdate',0o755)
     copy('scripts/core_update.py','/opt/la-portal/scripts/core_update.py')
     copy('modules/usage/collector.py','/root/xray-usage-collect.py',0o700)
@@ -179,7 +180,7 @@ def preflight(managed_acme=False):
     if platform.machine() not in ('x86_64','amd64'):raise ValueError('This release supports amd64 only')
     release=pathlib.Path('/etc/os-release').read_text()
     if not any(line.strip() in ('ID=ubuntu', 'ID="ubuntu"') for line in release.splitlines()):raise ValueError('Ubuntu required')
-    for p in ('/etc/v2ray-agent','/etc/xray-xhttp443','/etc/hy2-udp443','/opt/la-portal','/etc/la-portal','/usr/local/sbin/userm','/usr/local/sbin/xrayupdate','/var/lib/xray-usage-v1/usage.db'):
+    for p in ('/etc/v2ray-agent','/etc/xray-xhttp443','/etc/hy2-udp443','/opt/la-portal','/etc/la-portal','/usr/local/sbin/userm','/usr/local/sbin/weekly-now','/usr/local/sbin/xrayupdate','/var/lib/xray-usage-v1/usage.db'):
         if pathlib.Path(p).exists() or pathlib.Path(p).is_symlink():raise ValueError('Fresh-server only; existing path: '+p)
     output=subprocess.check_output(['ss','-H','-lntu'],text=True)
     if managed_acme and re.search(r':80\s',output):
@@ -240,7 +241,7 @@ def install(c):
             p=pathlib.Path(target);p.parent.mkdir(mode=0o755,parents=True,exist_ok=True);shutil.copyfile(src,p);p.chmod(0o755)
         pathlib.Path('/var/lib/xray-usage-v1').mkdir(mode=0o700,parents=True,exist_ok=True)
         pathlib.Path('/var/lib/userm').mkdir(mode=0o700,parents=True,exist_ok=True)
-        pathlib.Path('/usr/local/sbin/userm').symlink_to('/opt/vps-modules/userm/1.0.1/userm.py')
+        pathlib.Path('/usr/local/sbin/userm').symlink_to('/opt/vps-modules/userm/1.0.3/userm.py')
         command(['systemctl','daemon-reload'])
         for u in UNITS[:3]:command(['systemctl','enable','--now',u])
         command(['/usr/bin/flock','/var/lock/xray-usage-v1.lock','/usr/bin/python3','/opt/la-portal/tick.py'])
@@ -363,3 +364,4 @@ def main():
             print('Accepted; requested monthly timer enabled. Mail is installed independently. Natural cycle still unverified.')
 
 if __name__=='__main__':main()
+
