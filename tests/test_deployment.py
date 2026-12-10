@@ -195,7 +195,8 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(query['sni'],['192.0.2.1'])
             self.assertNotIn('allowInsecure',query)
             self.assertTrue((stage/'etc/hy2-udp443/accounts.private.json').exists())
-            self.assertTrue((stage/'opt/vps-modules/userm/1.0.1/userm.py').exists())
+            self.assertTrue((stage/'opt/vps-modules/userm/1.0.3/userm.py').exists())
+            self.assertEqual(manifest['files']['/usr/local/sbin/weekly-now']['mode'], 0o755)
             updater = stage/'opt/la-portal/scripts/xrayupdate'
             self.assertEqual(manifest['files']['/opt/la-portal/scripts/xrayupdate']['mode'], 0o755)
             self.assertEqual(updater.read_bytes(), (ROOT/'scripts/xrayupdate').read_bytes())
@@ -258,3 +259,4 @@ class DeploymentTests(unittest.TestCase):
             conn.close()
 
 if __name__=='__main__':unittest.main()
+
