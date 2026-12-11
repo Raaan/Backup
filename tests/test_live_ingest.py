@@ -11,6 +11,31 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'modules/usage'))
 sys.path.insert(0, str(ROOT/'modules/usage/v1_core'))
 import live_ingest
+from shadow_reconcile import SOURCE_TYPES, installed_server_id
+
+
+class InstalledSourceTests(unittest.TestCase):
+    def test_resolves_custom_ledger_identity_and_rejects_mixed_or_disabled_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = pathlib.Path(tmp) / 'usage.db'
+            db = sqlite3.connect(database)
+            try:
+                db.execute('CREATE TABLE sources(source_id TEXT PRIMARY KEY, enabled INTEGER)')
+                db.executemany('INSERT INTO sources VALUES (?, 1)',
+                               [(f'custom-node/{suffix}',) for suffix, _, _ in SOURCE_TYPES])
+                db.commit()
+                self.assertEqual(installed_server_id(database), 'custom-node')
+                db.execute("INSERT INTO sources VALUES ('other/xray-main', 1)")
+                db.commit()
+                with self.assertRaisesRegex(ValueError, 'one complete enabled source set'):
+                    installed_server_id(database)
+                db.execute("DELETE FROM sources WHERE source_id='other/xray-main'")
+                db.execute("UPDATE sources SET enabled=0 WHERE source_id='custom-node/xray-main'")
+                db.commit()
+                with self.assertRaisesRegex(ValueError, 'one complete enabled source set'):
+                    installed_server_id(database)
+            finally:
+                db.close()
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'Atomic replacement of an open SQLite database requires Linux')
@@ -86,4 +111,5 @@ class LiveIngestTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
 
