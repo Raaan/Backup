@@ -78,8 +78,9 @@ def accept_small_rollover(db, expected, period, last, stamp, changed, unsafe):
         return None
     up, down = diffs[account]
     error = up+down
-    if (min(up, down) < 0 or not 0 < error <= MAX_ROLLOVER_BYTES
-            or error*RELATIVE_ROLLOVER_DENOMINATOR > sum(expected[account])):
+    if (min(up, down) < 0 or error <= 0
+            or (error > MAX_ROLLOVER_BYTES
+                and error*RELATIVE_ROLLOVER_DENOMINATOR > sum(expected[account]))):
         return None
     ensure_schema(db)
     db.execute("""INSERT INTO v1_recovery_unallocated

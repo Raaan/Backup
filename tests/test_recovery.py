@@ -29,11 +29,17 @@ class Limits(unittest.TestCase):
                 source = ROOT/'modules/usage/v1_core'/name
                 self.assertEqual(deployed['/opt/la-portal/v1_core/'+name],source.read_bytes())
 
-    def test_both_boundaries_are_inclusive_and_fail_closed(self):
+    def test_either_inclusive_boundary_can_pass_and_both_exceeded_fail(self):
         cap = 10*1024*1024
-        cases = [(2*cap*1000, cap, True), (2*cap*1000, cap+1, False),
-                 (5_000_000_000, 5_000_000, True), (5_000_000_000, 5_000_001, False),
-                 (cap*1000, cap, True), (2*cap*1000, -1, False)]
+        cases = [
+            (5_000_000_000, cap, True),       # Absolute only; exact limit.
+            (5_000_000_000, cap+1, False),    # Neither limit is satisfied.
+            (2*cap*1000, cap+1, True),       # Relative only.
+            (2*cap*1000, 2*cap, True),       # Relative only; exact limit.
+            (2*cap*1000, 2*cap+1, False),    # Neither limit is satisfied.
+            (cap*1000, cap, True),           # Exactly both limits.
+            (2*cap*1000, -1, False),         # Over-recording is not a shortfall.
+        ]
         for total, miss, allowed in cases:
             with self.subTest(total=total, miss=miss), sqlite3.connect(':memory:') as db:
                 db.executescript((ROOT/'modules/usage/schema.sql').read_text())
@@ -135,11 +141,26 @@ class RecoveryIntegration(unittest.TestCase):
             finally:
                 wb.close()
 
+    def test_absolute_only_through_production_entry(self):
+        self.step('2025-01-09T23:56:00+00:00','x1',200,100_000_000)
+        gap = 2*1024*1024
+        self.step('2025-01-09T23:57:00+00:00','x2',11,100_000_011+gap)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual([g[2] for g in coverage_gaps(db)],[gap])
+
+    def test_relative_only_through_production_entry(self):
+        baseline = 20_000_000_000
+        self.step('2025-01-09T23:56:00+00:00','x1',200,baseline,main=baseline+100)
+        gap = 11*1024*1024
+        self.step('2025-01-09T23:57:00+00:00','x2',11,baseline+11+gap,main=baseline+100)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual([g[2] for g in coverage_gaps(db)],[gap])
+
     def test_invalid_samples_never_change_the_legacy_layout(self):
         self.step('2025-01-09T23:56:00+00:00','x1',200,100_000_000)
         before = self.db.read_bytes()
         cases = [
-            ('2025-01-09T23:57:00+00:00','x2',11,100_101_013,0),
+            ('2025-01-09T23:57:00+00:00','x2',11,110_485_772,0),
             ('2025-01-09T23:57:00+00:00','x2',11,100_000_010,0),
             ('2025-01-09T23:57:00+00:00','x1',201,100_000_003,0),
             ('2025-01-10T00:00:00+00:00','x2',11,100_000_013,0),

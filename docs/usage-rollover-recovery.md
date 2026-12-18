@@ -4,9 +4,10 @@ The V1 collector normally requires exact agreement with the legacy authoritative
 period totals. It still rejects unexpected discrepancies. A narrowly scoped
 exception allows a **nonnegative shortfall** for a single existing mapped account
 after a verified XHTTP counter-generation change, between samples at most three
-minutes apart. Use the lower of **10 MiB** and **0.1% of that account's current
-billing-period total**. Any new identity, same-generation counter decrease,
-different source, unrelated account discrepancy, or excess fails closed.
+minutes apart. A shortfall may be at most **10 MiB** or **0.1% of that account's
+current billing-period total**; meeting either limit is enough. A shortfall
+exceeding both limits is rejected. Any new identity, same-generation counter
+decrease, different source, or unrelated account discrepancy also fails closed.
 
 The collector stores the shortfall as an audited unallocated time interval. It
 still reconciles period totals exactly, preserving original hour and source
