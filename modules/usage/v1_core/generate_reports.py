@@ -18,6 +18,7 @@ from openpyxl.utils import get_column_letter
 B = Path("/opt/la-portal")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reporting import Reporting
+from recovery import coverage_gaps
 
 DATABASE = Path("/var/lib/xray-usage-v1/usage.db")
 OUT = B / "output-friday-v1"
@@ -47,6 +48,26 @@ def totals(accounts):
         sum(int(a["download_bytes"]) for a in accounts),
         sum(int(a["total_bytes"]) for a in accounts)
     )
+
+def overlaps(start, end, left, right):
+    return utc_datetime(start) < utc_datetime(right) and utc_datetime(end) > utc_datetime(left)
+
+
+def utc_datetime(value):
+    return datetime.fromisoformat(value).astimezone(timezone.utc)
+
+
+def missing_hour(hour, gaps):
+    end = (utc_datetime(hour)+timedelta(hours=1)).isoformat()
+    return any(overlaps(hour, end, start, stop) for start, stop, _ in gaps)
+
+
+def gap_note(gap):
+    start, end, amount = gap
+    return (f"Collection gap: {beijing(start)} to {beijing(end)} Beijing time. "
+            f"{amount:,} bytes across the full interval are retained only in period totals; "
+            "incomplete hourly cells are blank, not zero.")
+
 
 def pivot_hourly(rows):
     pivot = defaultdict(lambda: defaultdict(int))
@@ -123,7 +144,12 @@ def workbook(path, summary_title, chart_title, accounts,
 
     by_hour = pivot_hourly(hourly_rows)
 
+    scope = weekly_window if weekly_window is not None else monthly
+    gaps = scope.get("coverage_gaps", [])
     for hour in hours:
+        if missing_hour(hour, gaps):
+            wh.append([beijing(hour)] + [None]*(len(names)+1))
+            continue
         amounts = [
             by_hour[hour].get(name, 0) for name in names
         ]
@@ -195,6 +221,9 @@ def workbook(path, summary_title, chart_title, accounts,
             weekly_window["end_utc_exclusive"]
         ])
 
+    for gap in gaps:
+        wm.append(["Collection coverage", gap_note(gap)])
+
     for sheet in wb:
         sheet.freeze_panes = "B2"
         sheet.auto_filter.ref = sheet.dimensions
@@ -252,7 +281,8 @@ def email_body(week_accounts, week, month, weekly_total, week_pending):
         f"Start UTC: {week['start_utc']}",
         f"End UTC (exclusive): {week['end_utc_exclusive']}",
         "",
-        "Weekly traffic summary:",
+        *[gap_note(gap) for gap in week.get("coverage_gaps", [])],
+        "Weekly measured traffic summary:",
         ""
     ]
     for account in week_accounts:
@@ -304,16 +334,23 @@ def main():
             raise RuntimeError("Database has not reached Friday cutoff")
 
         week = r.weekly_window(cutoff.isoformat())
+        week["coverage_gaps"] = [gap for gap in coverage_gaps(r.db)
+            if overlaps(week["start_utc"], week["end_utc_exclusive"], gap[0], gap[1])]
         observed_hours = {
             x["hour_start_utc"] for x in week["hours"]
         }
-        print("WEEKLY_ZERO_FILLED_HOURS:", 168-len(observed_hours))
+        first = utc_datetime(week["start_utc"])
+        gap_hours = {(first+timedelta(hours=i)).isoformat() for i in range(168)
+                     if missing_hour((first+timedelta(hours=i)).isoformat(), week["coverage_gaps"])}
+        print("WEEKLY_GAP_BLANK_HOURS:", len(gap_hours))
+        print("WEEKLY_ZERO_FILLED_HOURS:", 168-len(observed_hours | gap_hours))
 
         print("WEEKLY_START_BEIJING:",
               (end_bj-timedelta(days=7)).isoformat())
         print("WEEKLY_END_BEIJING:", end_bj.isoformat())
         month = r.monthly_report()
         month["report_snapshot_utc"] = latest
+        month["coverage_gaps"] = coverage_gaps(r.db, month["period_id"])
 
         week_accounts = week["accounts"]
         month_accounts = month["accounts"]

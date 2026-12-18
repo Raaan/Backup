@@ -16,6 +16,7 @@ STATE = Path("/var/lib/xray-usage/current.json")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from counter_engine import ingest, utc
 from fusion import resolve
+from recovery import accept_small_rollover
 from shadow_reconcile import SOURCES, canonical, source_counters
 
 def totals(state):
@@ -109,6 +110,8 @@ def run(inventory=None):
                 from lifecycle import synchronize
                 synchronize(staged, period, inventory)
 
+            changed = set()
+            unsafe = False
             # New identities start from zero, matching legacy collection.
             # All writes here affect the temporary database only.
             for sid, genkey, registry, prefixes in SOURCES:
@@ -117,11 +120,12 @@ def run(inventory=None):
                     state, registry
                 ):
                     exists = staged.execute("""
-                        SELECT 1 FROM source_counter_state
+                        SELECT generation_id,last_counter_bytes FROM source_counter_state
                         WHERE source_id=? AND raw_identity=?
                           AND direction=?
                     """, (sid, raw, direction)).fetchone()
                     if not exists:
+                        unsafe = True
                         # The FK parent must exist before seeding a new counter.
                         # Resolve in the staged copy so failed reconciliation
                         # leaves the live database untouched.
@@ -133,6 +137,17 @@ def run(inventory=None):
                              updated_at_utc)
                             VALUES (?,?,?,?,0,?)
                         """, (sid, raw, direction, generation, last))
+                    elif generation != exists[0]:
+                        account = canonical(raw).casefold()
+                        mapped = staged.execute(
+                            "SELECT a.canonical_name FROM source_accounts s JOIN accounts a USING(account_id) "
+                            "WHERE s.source_id=? AND s.raw_identity=? AND s.mapping_status='mapped'",
+                            (sid, raw)).fetchall()
+                        if len(mapped) != 1 or mapped[0][0].casefold() != account:
+                            unsafe = True
+                        changed.add((sid, account))
+                    elif value < exists[1]:
+                        unsafe = True
             staged.commit()
 
             added = 0
@@ -152,6 +167,9 @@ def run(inventory=None):
                 )
                 added += delta
 
+            admitted = accept_small_rollover(
+                staged, totals(state), period, last, stamp, changed, unsafe
+            ) if changed else None
             total = check(staged, state, period)
             staged.execute("""
                 UPDATE v1_live_meta SET value=?
@@ -169,6 +187,8 @@ def run(inventory=None):
             finally:
                 os.close(directory_fd)
 
+            if admitted is not None:
+                print("V1_SMALL_XHTTP_ROLLOVER_UNALLOCATED", *admitted, "stamp:", stamp)
             print("V1_INGEST_PASS",
                   "added:", added,
                   "account_total:", total,
