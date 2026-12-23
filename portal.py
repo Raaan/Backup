@@ -21,6 +21,7 @@ import uuid
 import zipfile
 
 from scripts.program_files import program_files, userm_path
+from scripts import install_bbr
 
 ROOT = pathlib.Path(__file__).resolve().parent
 ARTIFACTS = {
@@ -238,9 +239,12 @@ def install(c):
         pathlib.Path('/var/lib/userm').mkdir(mode=0o700,parents=True,exist_ok=True)
         pathlib.Path('/usr/local/sbin/userm').symlink_to(userm_path(ROOT))
         command(['systemctl','daemon-reload'])
+        record['bbr']=install_bbr.configure()
+        journal.write_text(json.dumps(record))
         for u in UNITS[:3]:command(['systemctl','enable','--now',u])
         command(['/usr/bin/flock','/var/lock/xray-usage-v1.lock','/usr/bin/python3','/opt/la-portal/tick.py'])
         command(['/usr/bin/python3','/opt/la-portal/self_test.py'])
+        record['bbr']['listeners']=install_bbr.verify()
         command(['systemctl','enable','--now','la-usage.timer'])
         if manifest['renew_enabled']:command(['systemctl','enable','--now','la-renew.timer'])
         pathlib.Path('/usr/local/sbin/xrayupdate').symlink_to('/opt/la-portal/scripts/xrayupdate')
@@ -248,6 +252,7 @@ def install(c):
         record['status']='installed-awaiting-acceptance'
     except BaseException:
         for u in UNITS:subprocess.run(['systemctl','disable','--now',u],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        install_bbr.restore(record.get('bbr'))
         record['status']='failed-stopped-data-retained'
         raise
     finally:journal.write_text(json.dumps(record));journal.chmod(0o600)
@@ -312,6 +317,7 @@ def main():
     elif a.action in ('plan','stage','install'):
         c=read_config(a.config)
         if a.action=='plan':
+            print('Fresh install enables the host TCP default BBR when available and checks Xray listeners. No queue changes.')
             print('New Ubuntu amd64 only; REALITY TCP443 + XHTTP TCP8443 + HY2 UDP443 + userm + V1; no history; no Tunnel.')
             print('Billing policy:',json.dumps(c['billing']))
             print('Email configured:',bool(c.get('mail')),'monthly requested:',bool(c.get('enable_monthly')))
@@ -343,6 +349,7 @@ def main():
                 command(['systemctl','disable','--now','la-weekly.timer'])
                 command(['systemctl','stop','la-weekly.service'])
             for u in record['units']:subprocess.run(['systemctl','disable','--now',u],check=True)
+            install_bbr.restore(record.get('bbr'))
             record['status']='stopped-data-retained';j.write_text(json.dumps(record))
             print('Stopped installed units. Configurations, credentials and data retained. Packages not removed.')
         else:
